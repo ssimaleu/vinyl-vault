@@ -129,6 +129,45 @@ body {
 
 @media (prefers-reduced-motion: reduce) { .vinyl { animation: none; } }
 
+/* ---------------- Intro (what is this app) ---------------- */
+.intro {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-bottom: 30px;
+}
+
+.intro-item {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  background: rgba(26, 48, 36, 0.45);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+}
+
+.intro-icon {
+  font-size: 1.5rem;
+  color: var(--gold);
+  line-height: 1;
+  margin-top: 2px;
+}
+
+.intro-item h3 {
+  font-family: "Fraunces", serif;
+  font-weight: 600;
+  font-size: 1.05rem;
+  color: var(--cream);
+  margin-bottom: 4px;
+}
+
+.intro-item p {
+  font-size: 0.85rem;
+  color: var(--sage);
+  line-height: 1.5;
+}
+
 /* ---------------- Stats ---------------- */
 .stats {
   display: grid;
@@ -418,6 +457,7 @@ footer {
 
 /* ---------------- Responsive ---------------- */
 @media (max-width: 860px) {
+  .intro { grid-template-columns: 1fr; }
   .stats { grid-template-columns: 1fr 1fr; }
   .stat-card.wide { grid-column: 1 / -1; }
 }
