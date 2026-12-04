@@ -1,0 +1,54 @@
+# Vinyl Vault — containerized deployment (3 separated components)
+#
+#   frontend  : nginx serving the static SPA + reverse proxy for /api
+#   backend   : Flask REST API (gunicorn)
+#   db        : PostgreSQL with a persistent volume
+#
+#   http://localhost:8080  → the application
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: vinyl-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: vinyl_vault
+      POSTGRES_USER: vinyl
+      POSTGRES_PASSWORD: vinyl_secret
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vinyl -d vinyl_vault"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    container_name: vinyl-backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://vinyl:vinyl_secret@db:5432/vinyl_vault
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "5050:5000"   # host 5050 (5000 is often taken by AirPlay on macOS)
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:5000/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    build: ./frontend
+    container_name: vinyl-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "8080:80"
+
+volumes:
+  pgdata:
