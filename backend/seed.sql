@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS albums (
     genre    TEXT    NOT NULL DEFAULT 'Unknown',
     rating   INTEGER NOT NULL DEFAULT 0 CHECK (rating BETWEEN 0 AND 5),
     notes    TEXT    NOT NULL DEFAULT '',
-    created_at TEXT  NOT NULL DEFAULT (datetime('now'))
+    created_at TEXT  NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );
 
 INSERT INTO albums (title, artist, year, genre, rating, notes)

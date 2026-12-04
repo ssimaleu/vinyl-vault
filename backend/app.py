@@ -1,14 +1,23 @@
 """
 Vinyl Vault — Backend API
-MIS2001 Individual Assignment 3 — Step 1
+MIS2001 Individual Assignment 3
 
-A Flask REST API backed by SQLite that manages a personal vinyl record
-collection. The frontend (../frontend) is served as static files so the
-whole application can be deployed on a local server with one command.
+A Flask REST API managing a personal vinyl record collection.
+
+Database layer:
+  - SQLite by default (zero-setup local development, backend/vinyl_vault.db)
+  - PostgreSQL when DATABASE_URL is set (used by docker-compose, where the
+    database runs in its own dedicated container)
+
+The frontend (../frontend) is served as static files for simple local
+deployment; in the containerized setup it is served by nginx instead
+(see ../frontend/Dockerfile and ../docker-compose.yml).
 """
 
 import os
 import sqlite3
+import time
+
 from flask import Flask, g, jsonify, request, send_from_directory
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -16,17 +25,36 @@ FRONTEND_DIR = os.path.join(os.path.dirname(BASE_DIR), "frontend")
 DB_PATH = os.path.join(BASE_DIR, "vinyl_vault.db")
 SEED_PATH = os.path.join(BASE_DIR, "seed.sql")
 
+# ---------------------------------------------------------------------------
+# Database configuration — SQLite (default) or PostgreSQL (DATABASE_URL)
+# ---------------------------------------------------------------------------
+DATABASE_URL = os.environ.get("DATABASE_URL", "")
+USE_PG = DATABASE_URL.startswith("postgres")
+PH = "%s" if USE_PG else "?"          # parameter placeholder
+LIKE = "ILIKE" if USE_PG else "LIKE"  # case-insensitive match
+
 app = Flask(__name__, static_folder=None)
 
 
-# ---------------------------------------------------------------------------
-# Database helpers
-# ---------------------------------------------------------------------------
+def pg_connect():
+    import psycopg2
+    import psycopg2.extras
+
+    return psycopg2.connect(
+        DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor
+    )
+
+
+def db_connect():
+    return pg_connect() if USE_PG else sqlite3.connect(DB_PATH)
+
+
 def get_db():
     if "db" not in g:
-        g.db = sqlite3.connect(DB_PATH)
-        g.db.row_factory = sqlite3.Row
-        g.db.execute("PRAGMA foreign_keys = ON")
+        g.db = db_connect()
+        if not USE_PG:
+            g.db.row_factory = sqlite3.Row
+            g.db.execute("PRAGMA foreign_keys = ON")
     return g.db
 
 
@@ -37,16 +65,50 @@ def close_db(_exc):
         db.close()
 
 
-def init_db():
-    """Create the schema and load seed data the first time the app runs."""
-    with sqlite3.connect(DB_PATH) as conn:
-        with open(SEED_PATH, "r", encoding="utf-8") as f:
-            conn.executescript(f.read())
-        conn.commit()
+def run(sql, params=(), fetch=False, commit=False):
+    """Small helper: same call style for SQLite and PostgreSQL."""
+    cur = get_db().cursor()
+    cur.execute(sql, params)
+    if commit:
+        get_db().commit()
+    if fetch:
+        return [dict(r) for r in cur.fetchall()]
+    return cur
+
+
+def init_db(retries=0, delay=2):
+    """Create the schema and apply the (idempotent) seed data."""
+    with open(SEED_PATH, "r", encoding="utf-8") as f:
+        statements = [s.strip() for s in f.read().split(";") if s.strip()]
+
+    for attempt in range(retries + 1):
+        try:
+            conn = db_connect()
+            cur = conn.cursor()
+            for stmt in statements:
+                if USE_PG:
+                    # seed.sql is written in portable SQL; AUTOINCREMENT is
+                    # the only SQLite-specific keyword in it.
+                    stmt = stmt.replace(
+                        "INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY"
+                    )
+                cur.execute(stmt)
+            conn.commit()
+            conn.close()
+            return
+        except Exception:
+            if attempt == retries:
+                raise
+            time.sleep(delay)
+
+
+# Apply the schema/seed at import time (works for `python app.py` and gunicorn).
+# When using PostgreSQL we retry while the db container becomes ready.
+init_db(retries=10 if USE_PG else 0)
 
 
 # ---------------------------------------------------------------------------
-# Static frontend
+# Static frontend (used for the non-Docker local deployment)
 # ---------------------------------------------------------------------------
 @app.route("/")
 def index():
@@ -59,12 +121,11 @@ def static_files(path):
 
 
 # ---------------------------------------------------------------------------
-# Health check (used later by CI / healthchecks)
+# Health check (used by Docker healthchecks and later by CI)
 # ---------------------------------------------------------------------------
 @app.route("/api/health")
 def health():
-    db = get_db()
-    db.execute("SELECT 1")
+    run("SELECT 1", fetch=True)
     return jsonify({"status": "ok", "app": "Vinyl Vault"})
 
 
@@ -78,8 +139,8 @@ def list_albums():
     sort = request.args.get("sort", "artist")
 
     allowed_sorts = {
-        "artist": "artist COLLATE NOCASE ASC",
-        "title": "title COLLATE NOCASE ASC",
+        "artist": "lower(artist) ASC",
+        "title": "lower(title) ASC",
         "year": "year ASC",
         "rating": "rating DESC",
         "recent": "id DESC",
@@ -89,25 +150,24 @@ def list_albums():
     sql = "SELECT * FROM albums WHERE 1=1"
     params = []
     if query:
-        sql += " AND (title LIKE ? OR artist LIKE ?)"
+        sql += f" AND (title {LIKE} {PH} OR artist {LIKE} {PH})"
         params += [f"%{query}%", f"%{query}%"]
     if genre:
-        sql += " AND genre = ?"
+        sql += f" AND genre = {PH}"
         params.append(genre)
     sql += f" ORDER BY {order_by}"
 
-    rows = get_db().execute(sql, params).fetchall()
-    return jsonify([dict(r) for r in rows])
+    return jsonify(run(sql, params, fetch=True))
 
 
 @app.route("/api/albums/<int:album_id>", methods=["GET"])
 def get_album(album_id):
-    row = get_db().execute(
-        "SELECT * FROM albums WHERE id = ?", (album_id,)
-    ).fetchone()
-    if row is None:
+    rows = run(
+        f"SELECT * FROM albums WHERE id = {PH}", (album_id,), fetch=True
+    )
+    if not rows:
         return jsonify({"error": "Album not found"}), 404
-    return jsonify(dict(row))
+    return jsonify(rows[0])
 
 
 @app.route("/api/albums", methods=["POST"])
@@ -130,35 +190,48 @@ def create_album():
     if not (0 <= rating <= 5):
         return jsonify({"error": "'rating' must be between 0 and 5"}), 400
 
-    db = get_db()
-    cur = db.execute(
-        "INSERT INTO albums (title, artist, year, genre, rating, notes) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        (
-            title,
-            artist,
-            year,
-            (data.get("genre") or "Unknown").strip(),
-            rating,
-            (data.get("notes") or "").strip(),
-        ),
-    )
-    db.commit()
-    album = get_db().execute(
-        "SELECT * FROM albums WHERE id = ?", (cur.lastrowid,)
-    ).fetchone()
-    return jsonify(dict(album)), 201
+    if USE_PG:
+        cur = run(
+            f"INSERT INTO albums (title, artist, year, genre, rating, notes) "
+            f"VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH}) RETURNING id",
+            (
+                title,
+                artist,
+                year,
+                (data.get("genre") or "Unknown").strip(),
+                rating,
+                (data.get("notes") or "").strip(),
+            ),
+            commit=True,
+        )
+        new_id = cur.fetchone()["id"]
+        album = run(f"SELECT * FROM albums WHERE id = {PH}", (new_id,), fetch=True)[0]
+    else:
+        cur = run(
+            f"INSERT INTO albums (title, artist, year, genre, rating, notes) "
+            f"VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH})",
+            (
+                title,
+                artist,
+                year,
+                (data.get("genre") or "Unknown").strip(),
+                rating,
+                (data.get("notes") or "").strip(),
+            ),
+            commit=True,
+        )
+        album = run(
+            "SELECT * FROM albums WHERE id = ?", (cur.lastrowid,), fetch=True
+        )[0]
+
+    return jsonify(album), 201
 
 
 @app.route("/api/albums/<int:album_id>", methods=["PUT", "PATCH"])
 def update_album(album_id):
     data = request.get_json(silent=True) or {}
-    db = get_db()
 
-    existing = db.execute(
-        "SELECT * FROM albums WHERE id = ?", (album_id,)
-    ).fetchone()
-    if existing is None:
+    if not run(f"SELECT id FROM albums WHERE id = {PH}", (album_id,), fetch=True):
         return jsonify({"error": "Album not found"}), 404
 
     if "rating" in data:
@@ -168,28 +241,27 @@ def update_album(album_id):
             return jsonify({"error": "'rating' must be an integer"}), 400
         if not (0 <= rating <= 5):
             return jsonify({"error": "'rating' must be between 0 and 5"}), 400
-        db.execute(
-            "UPDATE albums SET rating = ? WHERE id = ?", (rating, album_id)
+        run(
+            f"UPDATE albums SET rating = {PH} WHERE id = {PH}",
+            (rating, album_id),
+            commit=True,
         )
 
     if "notes" in data:
-        db.execute(
-            "UPDATE albums SET notes = ? WHERE id = ?",
+        run(
+            f"UPDATE albums SET notes = {PH} WHERE id = {PH}",
             ((data.get("notes") or "").strip(), album_id),
+            commit=True,
         )
 
-    db.commit()
-    row = db.execute(
-        "SELECT * FROM albums WHERE id = ?", (album_id,)
-    ).fetchone()
-    return jsonify(dict(row))
+    return jsonify(
+        run(f"SELECT * FROM albums WHERE id = {PH}", (album_id,), fetch=True)[0]
+    )
 
 
 @app.route("/api/albums/<int:album_id>", methods=["DELETE"])
 def delete_album(album_id):
-    db = get_db()
-    cur = db.execute("DELETE FROM albums WHERE id = ?", (album_id,))
-    db.commit()
+    cur = run(f"DELETE FROM albums WHERE id = {PH}", (album_id,), commit=True)
     if cur.rowcount == 0:
         return jsonify({"error": "Album not found"}), 404
     return jsonify({"deleted": album_id})
@@ -200,33 +272,44 @@ def delete_album(album_id):
 # ---------------------------------------------------------------------------
 @app.route("/api/stats")
 def stats():
-    db = get_db()
-    total = db.execute("SELECT COUNT(*) AS n FROM albums").fetchone()["n"]
-    avg = db.execute("SELECT AVG(rating) AS a FROM albums").fetchone()["a"]
-    decades = db.execute(
+    total = run("SELECT COUNT(*) AS n FROM albums", fetch=True)[0]["n"]
+    avg = run("SELECT AVG(rating) AS a FROM albums", fetch=True)[0]["a"]
+    decades = run(
         "SELECT (year / 10) * 10 AS decade, COUNT(*) AS count "
-        "FROM albums WHERE year > 0 GROUP BY decade ORDER BY decade"
-    ).fetchall()
-    genres = db.execute(
+        "FROM albums WHERE year > 0 GROUP BY decade ORDER BY decade",
+        fetch=True,
+    )
+    genres = run(
         "SELECT genre, COUNT(*) AS count FROM albums GROUP BY genre "
-        "ORDER BY count DESC LIMIT 6"
-    ).fetchall()
-    top = db.execute(
+        "ORDER BY count DESC LIMIT 6",
+        fetch=True,
+    )
+    top = run(
         "SELECT title, artist, rating FROM albums "
-        "ORDER BY rating DESC, year ASC LIMIT 5"
-    ).fetchall()
+        "ORDER BY rating DESC, year ASC LIMIT 5",
+        fetch=True,
+    )
+
+    # COUNT/AVG come back as Decimal/numeric on PostgreSQL
+    total = int(total)
+    avg = float(avg) if avg is not None else 0
+    for row in decades + genres + top:
+        if "count" in row:
+            row["count"] = int(row["count"])
+        if "rating" in row and row["rating"] is not None:
+            row["rating"] = int(row["rating"])
+
     return jsonify(
         {
             "total_albums": total,
-            "average_rating": round(avg, 2) if avg is not None else 0,
-            "by_decade": [dict(r) for r in decades],
-            "by_genre": [dict(r) for r in genres],
-            "top_rated": [dict(r) for r in top],
+            "average_rating": round(avg, 2),
+            "by_decade": decades,
+            "by_genre": genres,
+            "top_rated": top,
         }
     )
 
 
 if __name__ == "__main__":
-    init_db()
     port = int(os.environ.get("PORT", 5000))
-    app.run(host="0.0.0.0", port=port, debug=True)
+    app.run(host="0.0.0.0", port=port, debug=os.environ.get("FLASK_DEBUG") == "1")

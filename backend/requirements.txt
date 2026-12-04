@@ -1,1 +1,3 @@
 Flask>=3.0
+psycopg2-binary>=2.9  # only used when DATABASE_URL points to PostgreSQL
+gunicorn>=23.0        # production WSGI server used in the Docker image
