@@ -1,0 +1,48 @@
+# Vinyl Vault — Continuous Integration
+# Runs on every push and every pull request:
+#   1. run the pytest API test suite
+#   2. build the backend and frontend Docker images (validates the Dockerfiles)
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  tests:
+    name: API tests (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r backend/requirements.txt pytest
+
+      - name: Run test suite
+        run: pytest tests/ -v
+
+  docker-build:
+    name: Build Docker images
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build backend image
+        run: docker build -t vinyl-backend ./backend
+
+      - name: Build frontend image
+        run: docker build -t vinyl-frontend ./frontend
+
+      - name: Validate compose file
+        run: docker compose config --quiet
