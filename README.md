@@ -1,14 +1,15 @@
 # 🎵 Vinyl Vault
 
-A personal vinyl record collection manager — built for **MIS2001 Individual Assignment 3 (Step 1)**.
+A personal vinyl record collection manager — log the albums you own, rate
+them, and explore your collection by decade and genre.
 
-Spin, collect and rate records. The app demonstrates a clean separation between:
+Spin. Collect. Rate.
 
-| Layer    | Technology              | Location     |
-|----------|------------------------|--------------|
-| Frontend | HTML + CSS + Vanilla JS | `frontend/`  |
-| Backend  | Python Flask (REST API) | `backend/`   |
-| Database | SQLite (`vinyl_vault.db`)| `backend/`   |
+| Component | Technology                              | Location           |
+|-----------|-----------------------------------------|--------------------|
+| Frontend  | HTML + CSS + Vanilla JS served by nginx | `frontend/`        |
+| Backend   | Python Flask REST API (gunicorn)        | `backend/`         |
+| Database  | PostgreSQL container / SQLite locally   | `docker-compose.yml` / `backend/` |
 
 ## ✨ Features
 
@@ -22,17 +23,20 @@ Spin, collect and rate records. The app demonstrates a clean separation between:
 ```
 vinyl-vault/
 ├── backend/
-│   ├── app.py           # Flask app: REST API + serves the frontend
-│   ├── seed.sql         # Schema + seed data (applied on first run)
-│   └── requirements.txt # Python dependencies
-└── frontend/
-    ├── index.html       # Single-page UI
-    ├── style.css
-    └── app.js           # Fetches /api/* endpoints
+│   ├── app.py           # Flask app: REST API (also serves the frontend in local mode)
+│   ├── seed.sql         # Schema + seed data (portable SQL, applied on startup)
+│   ├── requirements.txt
+│   └── Dockerfile       # backend component image (python:3.12-slim + gunicorn)
+├── frontend/
+│   ├── index.html       # Single-page UI
+│   ├── style.css
+│   ├── app.js           # Fetches /api/* endpoints
+│   ├── nginx.conf       # static serving + reverse proxy for /api
+│   └── Dockerfile       # frontend component image (nginx:alpine)
+└── docker-compose.yml   # orchestrates frontend + backend + postgres
 ```
 
-The backend exposes the REST API under `/api/*` and serves the static
-frontend, so everything runs from **one local server**:
+The backend exposes the REST API under `/api/*`:
 
 ```
 GET    /api/health          health check
@@ -44,37 +48,59 @@ DELETE /api/albums/<id>     delete
 GET    /api/stats           dashboard statistics
 ```
 
-## 🚀 Local deployment
+## 🐳 Option A — Run with Docker (full deployment)
+
+Prerequisites: **Docker** with Docker Compose.
+
+```bash
+docker compose up --build
+```
+
+Then open **http://localhost:8080**.
+
+This starts three separated containers:
+
+| Container         | Role                                            |
+|-------------------|-------------------------------------------------|
+| `vinyl-frontend`  | nginx: serves the SPA, proxies `/api` → backend |
+| `vinyl-backend`   | Flask API under gunicorn                        |
+| `vinyl-db`        | PostgreSQL 16 with a persistent volume          |
+
+Data persists in the `pgdata` volume. Stop everything with `docker compose down`
+(add `-v` to also delete the database volume).
+
+## 💻 Option B — Run locally without Docker (development)
 
 Prerequisites: **Python 3.9+** and `pip`.
 
 ```bash
-# 1. Install dependencies
 cd backend
 pip install -r requirements.txt
-
-# 2. Run the server
 python app.py
 ```
 
-Open **http://localhost:5000** in your browser.
+Open **http://localhost:5000**. In this mode the backend serves both the
+API and the static frontend, and stores data in **SQLite**
+(`backend/vinyl_vault.db`, created and seeded automatically on first run).
 
-The SQLite database (`backend/vinyl_vault.db`) is created automatically on
-first run and seeded with a starter collection. No other special settings
-are required.
-
-To run on a custom port:
+On macOS the port 5000 may be occupied by AirPlay Receiver; in that case:
 
 ```bash
 PORT=8080 python app.py
 ```
 
+You can also point the backend to an external PostgreSQL server:
+
+```bash
+DATABASE_URL=postgresql://user:password@host:5432/vinyl_vault python app.py
+```
+
 ## 🧪 Quick API test
 
 ```bash
-curl http://localhost:5000/api/health
-curl http://localhost:5000/api/albums
-curl -X POST http://localhost:5000/api/albums \
+curl http://localhost:8080/api/health
+curl http://localhost:8080/api/albums
+curl -X POST http://localhost:8080/api/albums \
   -H "Content-Type: application/json" \
-  -d '{"title":"Thriller","artist":"Michael Jackson","year":1982,"genre":"Pop","rating":5}'
+  -d '{"title":"SOS","artist":"SZA","year":2022,"genre":"R&B","rating":5}'
 ```

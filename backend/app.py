@@ -86,6 +86,12 @@ def init_db(retries=0, delay=2):
             conn = db_connect()
             cur = conn.cursor()
             for stmt in statements:
+                if USE_PG:
+                    # seed.sql is written in portable SQL; AUTOINCREMENT is
+                    # the only SQLite-specific keyword in it.
+                    stmt = stmt.replace(
+                        "INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY"
+                    )
                 cur.execute(stmt)
             conn.commit()
             conn.close()
@@ -184,24 +190,36 @@ def create_album():
     if not (0 <= rating <= 5):
         return jsonify({"error": "'rating' must be between 0 and 5"}), 400
 
-    cur = run(
-        f"INSERT INTO albums (title, artist, year, genre, rating, notes) "
-        f"VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH})",
-        (
-            title,
-            artist,
-            year,
-            (data.get("genre") or "Unknown").strip(),
-            rating,
-            (data.get("notes") or "").strip(),
-        ),
-        commit=True,
-    )
-
     if USE_PG:
-        cur.execute("SELECT * FROM albums WHERE id = %s", (cur.lastrowid,))
-        album = dict(cur.fetchone())
+        cur = run(
+            f"INSERT INTO albums (title, artist, year, genre, rating, notes) "
+            f"VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH}) RETURNING id",
+            (
+                title,
+                artist,
+                year,
+                (data.get("genre") or "Unknown").strip(),
+                rating,
+                (data.get("notes") or "").strip(),
+            ),
+            commit=True,
+        )
+        new_id = cur.fetchone()["id"]
+        album = run(f"SELECT * FROM albums WHERE id = {PH}", (new_id,), fetch=True)[0]
     else:
+        cur = run(
+            f"INSERT INTO albums (title, artist, year, genre, rating, notes) "
+            f"VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH})",
+            (
+                title,
+                artist,
+                year,
+                (data.get("genre") or "Unknown").strip(),
+                rating,
+                (data.get("notes") or "").strip(),
+            ),
+            commit=True,
+        )
         album = run(
             "SELECT * FROM albums WHERE id = ?", (cur.lastrowid,), fetch=True
         )[0]
