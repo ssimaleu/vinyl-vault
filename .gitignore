@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Database (created at runtime)
+backend/vinyl_vault.db
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Node (not used, but just in case)
+node_modules/

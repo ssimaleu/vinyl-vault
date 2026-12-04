@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vinyl Vault — My Record Collection</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- ================= Header / Hero ================= -->
+  <header class="hero">
+    <div class="vinyl" aria-hidden="true">
+      <div class="vinyl-grooves"></div>
+      <div class="vinyl-label">
+        <span>VINYL<br />VAULT</span>
+      </div>
+      <div class="vinyl-hole"></div>
+    </div>
+    <div class="hero-text">
+      <h1>Vinyl&nbsp;Vault</h1>
+      <p class="tagline">Spin. Collect. Rate. <span class="accent">My record collection, at 33⅓ RPM.</span></p>
+    </div>
+  </header>
+
+  <!-- ================= Stats dashboard ================= -->
+  <section class="stats" id="stats">
+    <div class="stat-card">
+      <div class="stat-value" id="stat-total">–</div>
+      <div class="stat-label">records</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" id="stat-avg">–</div>
+      <div class="stat-label">avg rating ★</div>
+    </div>
+    <div class="stat-card wide">
+      <div class="stat-mini-title">Collection by decade</div>
+      <div class="bars" id="stat-decades"></div>
+    </div>
+    <div class="stat-card wide">
+      <div class="stat-mini-title">Top genres</div>
+      <div class="bars" id="stat-genres"></div>
+    </div>
+  </section>
+
+  <!-- ================= Toolbar ================= -->
+  <section class="toolbar">
+    <input type="search" id="search" placeholder="🔍 Search by title or artist…" />
+    <div class="chips" id="genre-chips">
+      <button class="chip active" data-genre="">All</button>
+    </div>
+    <select id="sort">
+      <option value="artist">Sort: Artist</option>
+      <option value="title">Sort: Title</option>
+      <option value="year">Sort: Year ↑</option>
+      <option value="rating">Sort: Rating ↓</option>
+      <option value="recent">Sort: Newest added</option>
+    </select>
+    <button class="btn primary" id="open-add">+ Add record</button>
+  </section>
+
+  <!-- ================= Album grid ================= -->
+  <main>
+    <div class="grid" id="grid"></div>
+    <p class="empty hidden" id="empty">No records found. Drop the needle on something new 🎵</p>
+  </main>
+
+  <!-- ================= Add / Edit modal ================= -->
+  <div class="modal-overlay hidden" id="modal">
+    <div class="modal">
+      <h2 id="modal-title">Add a record</h2>
+      <form id="album-form">
+        <label>Title *
+          <input name="title" required placeholder="e.g. Kind of Blue" />
+        </label>
+        <label>Artist *
+          <input name="artist" required placeholder="e.g. Miles Davis" />
+        </label>
+        <div class="row">
+          <label>Year *
+            <input name="year" type="number" min="1900" max="2100" required placeholder="1959" />
+          </label>
+          <label>Genre
+            <input name="genre" list="genre-list" placeholder="Jazz" />
+            <datalist id="genre-list">
+              <option>Jazz</option><option>Rock</option><option>Soul</option>
+              <option>Funk</option><option>Electronic</option><option>Hip-Hop</option>
+              <option>Alternative</option><option>Classical</option><option>Pop</option>
+              <option>Reggae</option><option>Blues</option><option>Country</option>
+            </datalist>
+          </label>
+        </div>
+        <label>Rating
+          <div class="stars" id="stars">
+            <button type="button" data-v="1">★</button><button type="button" data-v="2">★</button><button type="button" data-v="3">★</button><button type="button" data-v="4">★</button><button type="button" data-v="5">★</button>
+          </div>
+        </label>
+        <label>Notes
+          <textarea name="notes" rows="2" placeholder="Pressing, condition, memories…"></textarea>
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="btn" id="cancel">Cancel</button>
+          <button type="submit" class="btn primary">Save to shelf</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <footer>
+    <p>Vinyl Vault — MIS2001 Assignment 3, Step 1 · Flask + SQLite + Vanilla JS</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
