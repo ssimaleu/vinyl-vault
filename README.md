@@ -95,6 +95,20 @@ You can also point the backend to an external PostgreSQL server:
 DATABASE_URL=postgresql://user:password@host:5432/vinyl_vault python app.py
 ```
 
+## ⚙️ CI/CD — GitHub Actions
+
+| Workflow | Trigger | What it does |
+|----------|---------|--------------|
+| **CI** (`.github/workflows/ci.yml`) | every push & pull request | 1) runs the pytest API suite (`tests/`) · 2) builds both Docker images · 3) validates `docker-compose.yml` |
+| **CD** (`.github/workflows/cd.yml`) | push to `main` (PR merged) / manual | builds & pushes the component images to **GitHub Container Registry** (`ghcr.io/<owner>/vinyl-vault-backend` & `-frontend`, tagged `latest` + commit SHA) |
+
+The published images can be pulled directly:
+
+```bash
+docker pull ghcr.io/ssimaleu/vinyl-vault-backend:latest
+docker pull ghcr.io/ssimaleu/vinyl-vault-frontend:latest
+```
+
 ## 🧪 Quick API test
 
 ```bash
